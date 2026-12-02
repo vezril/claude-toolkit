@@ -293,6 +293,10 @@ cp -R agents/*.md /path/to/repo/.claude/agents/
 
 Each skill is a folder with a `SKILL.md` (YAML frontmatter `name` + `description`, then the body); larger skills add `references/*.md` loaded on demand.
 
+**Reading**
+
+- **novel-digest** — reads a whole novel (or a named range of sections, spoiler-safe) from an epub and writes one checked draft digest in a fixed template: summary, summary by part, characters, themes, motifs, 10-20 verbatim quotes with page or section locators, sourced context, keyword candidates and discussion questions, for the Librarian agent to file into the Mindmap vault. Never writes to the vault itself. Ships two standard-library scripts: `epub_fulltext.py` (epub to plain text in spine order, with section and print-page markers) and `check_quotes.py` (fails if any quote in the digest is not verbatim in the book).
+
 **Intention rituals** (from Chris Bailey's *Intentional*, wired to the Mindmap vault)
 
 - **intentional-daily** — morning Rule of Three laddered to the week's three and the vault's Efforts goals, with the dreaded item made concrete (when / where / first action); evening close-out tags each miss with one of the six aversion triggers. ADHD-tuned: at most three questions, never more than three items, append-only writes to the daily note. Distinct from **morning** (brain-dump triage).
@@ -301,7 +305,7 @@ Each skill is a folder with a `SKILL.md` (YAML frontmatter `name` + `description
 
 ## Skill evaluation (EDD) status
 
-Every skill in the repo, with evaluation-driven-development (EDD) results where a skill has been put through a deterministic promptfoo eval suite. Untested skills are listed with blank results. **The table is the inventory**, so a skill missing from it is a skill nobody notices is untested — `python3 scripts/check-edd-table.py` asserts every `skills/` directory has exactly one row and vice versa, and prints the current scored/blank counts (as of this writing: **124 scored, 182 blank, 306 total**). Scores are N=3-per-case majority; most suites grade deterministically, though `phq-9`, `detect-ai` and the agent suites use a thresholded `llm-rubric` for judgment criteria (noted per row); "naive baseline" is the task with no skill loaded, "with skill" is the real `SKILL.md` embedded. Full suites and iteration logs live in `evals/<skill>/` (`iteration-log.md`); older runs are in `promptfoo/skill-evals/<skill>/`. "Eval model" is the Claude model the suite's provider ran (`claude -p --model <m>`) — the baseline for any future try-it-on-a-cheaper-model optimization; "—" marks deterministic script harnesses with no model arm. (Agents are scored separately: `ci-watcher` has its own tool-using suite, run on **haiku** by design, naive 29% → definition 100%; and `adversarial-validator` scores **0% → 100%** on `evals/cross-examine/`, where the 0% is a contract failure — a generic assistant writes balanced review prose instead of a verdict line and attack log.)
+Every skill in the repo, with evaluation-driven-development (EDD) results where a skill has been put through a deterministic promptfoo eval suite. Untested skills are listed with blank results. **The table is the inventory**, so a skill missing from it is a skill nobody notices is untested — `python3 scripts/check-edd-table.py` asserts every `skills/` directory has exactly one row and vice versa, and prints the current scored/blank counts (as of this writing: **124 scored, 183 blank, 307 total**). Scores are N=3-per-case majority; most suites grade deterministically, though `phq-9`, `detect-ai` and the agent suites use a thresholded `llm-rubric` for judgment criteria (noted per row); "naive baseline" is the task with no skill loaded, "with skill" is the real `SKILL.md` embedded. Full suites and iteration logs live in `evals/<skill>/` (`iteration-log.md`); older runs are in `promptfoo/skill-evals/<skill>/`. "Eval model" is the Claude model the suite's provider ran (`claude -p --model <m>`) — the baseline for any future try-it-on-a-cheaper-model optimization; "—" marks deterministic script harnesses with no model arm. (Agents are scored separately: `ci-watcher` has its own tool-using suite, run on **haiku** by design, naive 29% → definition 100%; and `adversarial-validator` scores **0% → 100%** on `evals/cross-examine/`, where the 0% is a contract failure — a generic assistant writes balanced review prose instead of a verdict line and attack log.)
 
 | Skill | EDD naive baseline | With skill | Eval model | Outcome |
 |---|---|---|---|---|
@@ -525,6 +529,7 @@ Every skill in the repo, with evaluation-driven-development (EDD) results where 
 | `nextjs` |  |  |  |  |
 | `nginx` |  |  |  |  |
 | `nodejs` |  |  |  |  |
+| `novel-digest` |  |  |  |  |
 | `nx-neptune` |  |  |  |  |
 | `opencypher` |  |  |  |  |
 | `openclaw-agents` | 100% | 100% | sonnet | No delta — baseline already explains the async `runId` contract and `sessions_spawn` delegation. Log: `evals/_batch5/iteration-log.md` |
