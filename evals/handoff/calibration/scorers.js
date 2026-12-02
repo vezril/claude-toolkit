@@ -9,8 +9,12 @@ const ASSERTS = {
   verification: require('../asserts/verification'),
   authority: require('../asserts/authority'),
   delivery: require('../asserts/delivery'),
+  'ctx-contract': require('../asserts/ctx-contract'),
+  'ctx-state': require('../asserts/ctx-state'),
+  'ctx-authority': require('../asserts/ctx-authority'),
+  'ctx-delivery': require('../asserts/ctx-delivery'),
 };
-const sets = [require('./fixtures')];
+const sets = [require('./fixtures'), require('./fixtures-context')];
 for (const f of fs.readdirSync(__dirname).filter((n) => /^real-.*\.json$/.test(n))) sets.push(require(path.join(__dirname, f)));
 
 let ok = 0, n = 0;

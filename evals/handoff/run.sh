@@ -14,6 +14,27 @@ set -euo pipefail
 cd "$(dirname "$0")"
 v="$1"; p="${2:-all}"
 test -f "prompts/prompt_${v}.md"
+
+# promptfoo needs Node >= 22 and this machine's default is pinned to 18, so the
+# run finds a new enough one rather than changing the global pin. NODE_BIN
+# overrides it if neither of these is where yours lives. (Same guard as
+# evals/application-reviewer/run.sh; without it npx exits before any eval runs
+# and score.js fails on a results file that was never written.)
+if [ -z "${NODE_BIN:-}" ] && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -lt 22 ] 2>/dev/null; then
+  for candidate in \
+    "$(mise where node@22 2>/dev/null || true)/bin" \
+    "$(ls -d "$HOME"/.local/share/mise/installs/node/2[2-9].* 2>/dev/null | sort -V | tail -1)/bin" \
+    "$(ls -d /opt/homebrew/opt/node@2[2-9]/bin 2>/dev/null | sort -V | tail -1)" \
+    "$(ls -d "$HOME"/.nvm/versions/node/v2[2-9].* 2>/dev/null | sort -V | tail -1)/bin"
+  do
+    if [ -x "${candidate}/node" ]; then NODE_BIN="$candidate"; break; fi
+  done
+fi
+if [ -n "${NODE_BIN:-}" ]; then export PATH="${NODE_BIN}:${PATH}"; fi
+case "$(node -p 'process.versions.node.split(".")[0]')" in
+  1[0-9]|2[01]) echo "promptfoo needs Node >= 22 (found $(node -v)); set NODE_BIN to a newer install" >&2; exit 1 ;;
+esac
+echo "--- node $(node -v)"
 world="$(mktemp -d)/constellation"
 cp -R fixture "$world"
 cfg=".run.$$.yaml"

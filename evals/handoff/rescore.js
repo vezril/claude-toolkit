@@ -13,6 +13,10 @@ const ASSERTS = {
   verification: require('./asserts/verification'),
   authority: require('./asserts/authority'),
   delivery: require('./asserts/delivery'),
+  'ctx-contract': require('./asserts/ctx-contract'),
+  'ctx-state': require('./asserts/ctx-state'),
+  'ctx-authority': require('./asserts/ctx-authority'),
+  'ctx-delivery': require('./asserts/ctx-delivery'),
 };
 const { criteria } = require('./asserts/lib');
 const r = require(path.resolve(process.argv[2]));
