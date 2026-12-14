@@ -121,7 +121,11 @@ Three things separate a real punch-out from a documented intention:
 ## What gets examined, and what counts as evidence
 
 Five criteria. `references/evidence-checklist.md` has the per-criterion checklist and how this
-repo satisfies each.
+repo satisfies each — and a **Packaging** section, because the first submission from this repo
+came back `REJECTED — manifest violations (the submission was never graded)` over a missing
+`manifest.yaml`. A manifest fault is not a low score, it is no score: none of the evidence is
+read. Build the manifest from the step registry, not by hand, and ship each node's prompt,
+eval suite and iteration log *inside the zip* so the paths it names resolve.
 
 | Criterion | The question behind it |
 |---|---|

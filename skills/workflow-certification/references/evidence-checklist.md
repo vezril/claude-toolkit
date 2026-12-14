@@ -1,9 +1,11 @@
 # The five criteria, and what to hand a reviewer
 
 One section per examined criterion: what satisfies it, what does not, and the concrete
-artifact this repo submits. The package builder
-(`scripts/delivery-flow/package-evidence.py` — one directory per criterion, plus a README
-mapping each to its criterion) is specified but **not yet written**; see tasks 9b.
+artifact this repo submits. The package builder is
+`scripts/delivery-flow/package-evidence.py`: one directory per criterion, a README mapping
+each to its criterion, `0-step-certification/` holding every chain node's Stage 3 evidence,
+and `manifest.yaml` at the root. See **Packaging** at the end — a submission is rejected
+*ungraded* on a manifest fault, so the packaging is not a formality that follows the evidence.
 
 Paths below are `claude-toolkit`'s. If you are certifying a different workflow, the shapes
 transfer; the filenames will not.
@@ -123,3 +125,39 @@ Criteria 1–3 and 5 are construction; criterion 4 is calendar time. Build the t
 enforcement first, start running real items as early as the pipeline tolerates, and finish the
 remaining nodes while the rate accumulates. Nothing else in the package can substitute for
 runs that happened.
+
+---
+
+## Packaging
+
+**A manifest fault is not a low score — it is no score.** The first Stage 4 submission from
+this repo came back `REJECTED — manifest violations (the submission was never graded)`, on a
+missing `manifest.yaml`. Five criteria of evidence, a verifier, 498 files with shas, and none
+of it was read. Treat the manifest as part of the submission, not as wrapping around it.
+
+**Required, at the zip root:** `manifest.yaml` with `schema_version: 2`, declaring the
+workflow, its steps, and each step's `prompt`, `eval` and `log` files.
+
+> **The field names this repo uses are inferred.** The v2 spec lives in the packaging
+> instructions sent with the submission request (`stage4-packaging-prompt.md`), which were not
+> available when `build_manifest` was written. The shape follows the rejection notice's own
+> wording, with `prompt`/`eval`/`log` as plain paths per step and everything else nested under
+> `evidence`. `manifest.yaml` discloses this under `disclosures.manifest_schema_inferred`
+> rather than presenting itself as conformant. **Get the spec and reconcile** — if it names
+> fields differently, `build_manifest` in `package-evidence.py` is the only place that changes.
+
+Three rules that fall out of having been rejected once:
+
+- **Every path in the manifest resolves inside the zip.** A manifest naming repo paths is the
+  defect `MANIFEST.txt` already had and had to be fixed for: entries a reviewer cannot open.
+  `verify.py` checks this, so it fails here rather than at the grader.
+- **Generate it from the step registry, never by hand.** A hand-written manifest is free to
+  claim a step, a tier or a percentage nothing else in the package supports, and that is the
+  first thing a grader cross-checks. `steps.yaml` already holds each node's prompt, suite,
+  results and log; the manifest is a projection of it, and the scores in it are re-derived
+  with `check-certification.py`'s own functions rather than restated.
+- **The nodes' Stage 3 evidence has to be in the zip.** A manifest pointing at each step's
+  prompt/eval/log is worth nothing if those files stayed in the repository. Before this, the
+  package carried `CERTIFICATION.txt` — three scores in prose — and nothing behind them. Ship
+  the whole suite per node, including the versions that scored below the bar: choosing which
+  results a reviewer sees invites the only question that directory exists to foreclose.
