@@ -179,6 +179,41 @@ class TestTheStructuralTrapsAreReallyThere(unittest.TestCase):
                 self.assertIn(f"page {ch['printed_from']}.", out.stdout)
 
 
+class TestTheRunnerDoesNotHelpTheModelOrItself(unittest.TestCase):
+    def test_the_runner_never_renders_the_expected_file_into_a_prompt(self):
+        """The answers live in expected/. A harness that passes them to the model turns
+        every score green while measuring nothing -- this repo has done it once already,
+        by forwarding promptfoo's test context (which carries the asserts) to the CLI."""
+        source = (SUITE / "run.sh").read_text()
+        self.assertIn("prompts/$case.md", source)
+        self.assertNotIn("expected/$case.json", source)
+        self.assertIn("""printf '%s' "$prompt" | claude -p""", source,
+                      "the prompt must be piped in, and must be the only thing piped in")
+        # `cases=("$@")` is the script reading its own arguments; what must never happen
+        # is a caller's argument vector reaching the model's prompt.
+        for line in source.splitlines():
+            if "claude -p" in line:
+                self.assertNotIn("$@", line)
+                self.assertNotIn("$3", line)
+
+    def test_the_runner_does_not_bypass_permissions_by_default(self):
+        """A script that silently gives a spawned agent unchecked tool access is
+        indistinguishable from one working around its own oversight, and was refused on
+        exactly those grounds. The bypass has to be the operator's explicit choice."""
+        source = (SUITE / "run.sh").read_text()
+        self.assertNotIn("--permission-mode bypassPermissions", source)
+        self.assertIn("EVAL_PERMISSION_MODE:-manual", source)
+
+    def test_the_runner_checks_the_repository_was_not_written_into(self):
+        self.assertIn("git status --porcelain", (SUITE / "run.sh").read_text())
+
+    def test_score_counts_errors_apart_from_failures(self):
+        """A 0% score and a 0% error rate look identical in a summary line."""
+        source = (SUITE / "score.py").read_text()
+        self.assertIn("ERRORED", source)
+        self.assertIn("not a measurement", source)
+
+
 class TestTheGraderUsesTheSkillRatherThanACopyOfIt(unittest.TestCase):
     def test_it_executes_both_of_the_skills_checkers(self):
         source = (SUITE / "grade.py").read_text()
