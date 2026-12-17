@@ -48,6 +48,20 @@ skill actually enforces. It also carries a naive-baseline arm with two extra pro
 measurements (`coverage`, `no_score`), because the naive prompt scores a flat zero on all three
 certified criteria and that comparison on its own says nothing.
 
+`novel-digest` and `textbook-digest` are the two suites with **no promptfoo config at
+all**: a digest is a file, so the suite is a `grade.py` that inspects the file and a
+`calibrate.py` that proves the grader before any model runs (reference answers must score
+5/5; named defects must lose exactly the criteria they belong to). Both build their own
+books -- epubs in one, real PDFs in the other, standard library only -- because the books
+have to exist nowhere else: with a known book, `coverage` measures what the model recalls
+instead of what it read, and for a *textbook* that is the easy failure, since a plausible
+chapter digest on a standard subject can be written without opening the file.
+`textbook-digest` adds structural traps that only a PDF has (page labels, no page numbers
+at all, printed numbers offset by forty in the running heads, no outline), and
+`tests/workflow/test_textbook_digest_evals.py` asserts each trap is still in the file on
+disk -- a trap that quietly stops being one leaves a criterion that cannot fail. Both
+graders execute the skill's own checkers rather than approximating them.
+
 `pocock-folds` measures the guidance folded from the same repo into four existing skills
 (software-design, tdd, domain-driven-design, software-architecture): v1 is each skill as it was on
 `main`, v2 with the fold, nine cases graded on the behaviour the fold adds (target) and on what the

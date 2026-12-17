@@ -232,6 +232,20 @@ class TestPrintedPageNumbersAreNeverGuessed(unittest.TestCase):
         self.assertEqual(40, offset)
         self.assertTrue(self.mod.reliable(offset, agree, seen))
 
+    def test_a_short_extract_is_believed_when_its_pages_are_unanimous(self):
+        """A three-page chapter extract can never reach five agreeing pages. An absolute
+        floor of five refused `lattice-metallurgy`'s unanimous 3-of-3 offset and sent
+        every locator back to the physical page -- found by building the eval fixtures."""
+        numbers = {phys: {phys + 40} for phys in range(1, 4)}
+        offset, agree, seen = self.mod.detect_offset(numbers)
+        self.assertEqual(40, offset)
+        self.assertTrue(self.mod.reliable(offset, agree, seen))
+
+    def test_a_single_numbered_page_is_not_enough(self):
+        """One number in one footer could be a year. Unanimity over one page is not evidence."""
+        offset, agree, seen = self.mod.detect_offset({7: {1998}})
+        self.assertFalse(self.mod.reliable(offset, agree, seen))
+
     def test_scattered_numbers_are_refused_rather_than_applied(self):
         numbers = {phys: {phys * 7 % 23} for phys in range(1, 300)}
         offset, agree, seen = self.mod.detect_offset(numbers)
