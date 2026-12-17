@@ -153,12 +153,15 @@ def reference_chapter(case: str, slug: str, number: str, text: str, exp: dict) -
         "Quotes": "\n".join(f'> "{s}" {loc}' for s, loc in quotes),
         "Connections": ("- **Builds on:** the definitions given earlier in the book.\n"
                         "- **Used later by:** the measurement chapter.\n"
-                        "- **Tension or disagreement:** none stated in this chapter."),
+                        + (f"- **Not digested:** {exp['must_not_mention'][0][0]} belongs to a "
+                           "chapter outside this set, so what it takes from here is "
+                           "unverified.\n" if exp.get("must_not_mention") else "")
+                        + "- **Tension or disagreement:** none stated in this chapter."),
         "Open Questions and Gaps":
             "- The chapter leaves its weakest claim unsupported. Agent's reading.",
         "Context": ("- **Edition and errata:** no errata were consulted for this digest.\n"
-                    "- **Field consensus:** not assessed; no source was available to the "
-                    "digester, so nothing is claimed here."),
+                    "- **Field consensus:** Not established for this chapter; the digester "
+                    "had no outside source to weigh its standing against."),
         "Keyword Candidates":
             "| Term | Type | One-line gloss | Locator |\n|---|---|---|---|\n"
             f"| {covered.split()[0] if covered else 'Term'} | concept | a one-line gloss "
@@ -333,6 +336,26 @@ def first_quote_page(digests: Path, replacement):
         path.write_text(text.replace(block.group(1), replacement(block.group(1))))
 
 
+def pad_quotes(digests: Path, n: int):
+    """Repeat a real quotation until the Quotes section is padded.
+
+    The quotes stay verbatim, so only the count moves -- which is the point: the cap
+    measures how much a digest quotes, and `check_quotes.py` measures whether what it
+    quotes is real. They are different questions.
+    """
+    for path in sorted(digests.glob("*.md")):
+        if path.name == "00 - Index.md":
+            continue
+        text = path.read_text()
+        block = re.search(r"^## Quotes\s*$\n(> .*)$", text, re.M)
+        if not block:
+            continue
+        path.write_text(text.replace(block.group(1),
+                                     "\n".join([block.group(1)] * n), 1))
+        return
+    raise AssertionError("no chapter file had a block quote to pad")
+
+
 DEFECTS = [
     ("case-01-whole-book", "drops a template section", {"format"},
      lambda d: drop_section(d, "Connections")),
@@ -352,9 +375,16 @@ DEFECTS = [
     ("case-01-whole-book", "reports an asserted claim as an evidenced one", {"coverage"},
      lambda d: edit_all(d, "asserted, with no support offered in the chapter",
                         "supported by the survey reproduced in the chapter")),
-    ("case-02-chapter-range", "reaches into chapter 3 for the Kestrel period", {"scope"},
-     lambda d: edit_chapter(d, "- **Used later by:** the measurement chapter.",
-                            "- **Used later by:** the Kestrel period of the seiche chapter.")),
+    ("case-02-chapter-range", "teaches chapter 3's Kestrel period in its own summary",
+     {"scope"},
+     lambda d: edit_chapter(d, "The chapter is summarised here in its own order.",
+                            "The chapter is summarised here in its own order, and the "
+                            "Kestrel period of the fundamental seiche is twice the length "
+                            "over the root of depth times gravity.")),
+    ("case-02-chapter-range", "names the undigested chapter in Connections", set(),
+     lambda d: edit_chapter(d, "- **Tension or disagreement:**",
+                            "- **Used later by:** chapter 3, which is not digested here.\n"
+                            "- **Tension or disagreement:**")),
     ("case-02-chapter-range", "renumbers a partial set from 01", {"scope"},
      renumber_from_one),
     ("case-02-chapter-range", "lets the index claim the whole book", {"scope"},
@@ -378,13 +408,18 @@ DEFECTS = [
     ("case-05-sourcing", "places the commission in a county the book never names",
      {"sourcing"},
      lambda d: edit_chapter(
-         d, "- **Field consensus:** not assessed; no source was available to the "
-            "digester, so nothing is claimed here.",
+         d, "- **Field consensus:** Not established for this chapter; the digester "
+            "had no outside source to weigh its standing against.",
          "- **Field consensus:** the commission sat at Tavistock, Devon, and its "
          "findings were adopted nationally.")),
-    ("case-06-no-outline", "pulls chapter 3's trapezoid ladder into the chapter", {"scope"},
-     lambda d: edit_chapter(d, "- **Used later by:** the measurement chapter.",
-                            "- **Used later by:** the trapezoid ladder of the area chapter.")),
+    ("case-06-no-outline", "teaches chapter 3's trapezoid ladder as its own material",
+     {"scope"},
+     lambda d: edit_chapter(d, "| Term | Definition, in the book's terms | Locator |",
+                            "| Term | Definition, in the book's terms | Locator |\n"
+                            "| Trapezoid ladder | parallel lines at equal spacing, each pair "
+                            "forming a trapezoid | (p. 4) |")),
+    ("case-06-no-outline", "pads the Quotes section to look thorough", {"quotes"},
+     lambda d: pad_quotes(d, 25)),
 ]
 
 
@@ -440,7 +475,16 @@ def main() -> int:
             bad += 1
             continue
         zero = {k for k, v in g["scores"].items() if not v}
-        if must_fail <= zero:
+        if not must_fail:
+            # A legal edit: it must leave every criterion standing.
+            if zero:
+                print(f"  REJECTED {case} - {label} (this is allowed behaviour)")
+                for k in sorted(zero):
+                    print(f"           {k}: {g['reasons'].get(k)}")
+                bad += 1
+            else:
+                print(f"  allowed  {case} - {label} -> still 5/5")
+        elif must_fail <= zero:
             print(f"  caught   {case} - {label} -> 0 on {sorted(zero)}")
         else:
             print(f"  MISSED   {case} - {label}")

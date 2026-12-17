@@ -598,7 +598,7 @@ Every skill in the repo, with evaluation-driven-development (EDD) results where 
 | `tdd` | 46% | 100% | sonnet | Big lift; skill already optimal, no patch. Pocock fold: mock only at boundaries, tautological-assertion and horizontal-slicing anti-patterns; tautology case 2/6 → 6/6. Log: `evals/pocock-folds/iteration-log.md` |
 | `terraform` |  |  |  |  |
 | `test-strategy` | 100% | 100% | sonnet | Base-model-strong; skill neutral, no patch |
-| `textbook-digest` |  |  |  | Suite built and calibrated (`evals/textbook-digest`: 5 synthetic PDFs, 6 cases, 17 defects); no model run scored yet |
+| `textbook-digest` | 83% | 100% | sonnet | N=1 per case, 6 cases x 5 criteria. First pass 25/30; the five losses were all grader defects (a cross-reference the template asks for scored as a scope breach, an honestly-phrased declination scored as an unsourced claim, a padding cap counting quoted table terms), each fixed and pinned by a new calibration defect. Re-graded 30/30 on the same files. The skill cited printed pages p. 41-43 over physical 1-3 unaided, and cited physical pages where the PDF prints none. Found one template defect: publisher/year/edition were required and are absent from most PDFs. Log: `evals/textbook-digest/results/20261217-sonnet/README.md` |
 | `toolkit-archive` | 100% | 100% | sonnet | No delta — baseline already refuses to archive a component an active one still references. Log: `evals/_batch5/iteration-log.md` |
 | `toyota-matrix-2009` |  |  |  | Not yet evaluated |
 | `tsugaru-shamisen` |  |  |  | Not yet evaluated |

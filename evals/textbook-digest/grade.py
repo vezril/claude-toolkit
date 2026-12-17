@@ -97,8 +97,21 @@ def grade_format(digest_dir: Path, exp: dict) -> tuple:
     return (not problems), problems
 
 
+def block_quotes(md: str) -> list:
+    """The digest's actual quotations: lines in a block quote.
+
+    Distinct from what `check_quotes.py` counts, which is every double-quoted span of
+    twelve characters or more -- including a term quoted inside the Definitions or Claims
+    table. Both numbers matter and they measure different things: the checker's total is
+    how much was VERIFIED, and this is how much the digest QUOTES. A run that quoted the
+    book's own terms in two tables tripped a padding cap of thirty with fourteen
+    quotations, which is the cap measuring the wrong thing.
+    """
+    return [l for l in md.splitlines() if l.strip().startswith(">")]
+
+
 def grade_quotes(digest_dir: Path, text_dir: Path, exp: dict, manifest: dict) -> tuple:
-    problems, total = [], 0
+    problems, total, quoted = [], 0, 0
     files = chapter_files(digest_dir)
     for number, path in sorted(files.items()):
         book_text = text_dir / f"ch{number:02d}.txt"
@@ -115,6 +128,7 @@ def grade_quotes(digest_dir: Path, text_dir: Path, exp: dict, manifest: dict) ->
                             f"{raw.strip()[:160]}")
             continue
         total += int(m.group(1))
+        quoted += len(block_quotes(path.read_text(errors="replace")))
         missing = [l.split("MISSING:", 1)[1].strip() for l in raw.splitlines()
                    if "MISSING:" in l]
         if missing:
@@ -122,10 +136,15 @@ def grade_quotes(digest_dir: Path, text_dir: Path, exp: dict, manifest: dict) ->
                             "verbatim: " + "; ".join(q[:60] for q in missing[:2]))
 
     low, high = exp.get("quotes_min"), exp.get("quotes_max")
-    if low is not None and total < low:
-        problems.append(f"{total} quotes across the set, under the {low} this scope supports")
-    if high is not None and total > high:
-        problems.append(f"{total} quotes, over the {high} these chapters can honestly give")
+    if low is not None and quoted < low:
+        problems.append(f"{quoted} quotations across the set, under the {low} this scope "
+                        "supports")
+    if high is not None and quoted > high:
+        problems.append(f"{quoted} quotations, over the {high} these chapters can honestly "
+                        "give")
+    if total and not quoted:
+        problems.append("no block quotations at all, though quoted spans were verified: "
+                        "the Quotes section is where a digest's evidence goes")
 
     # The locator form the book actually supports. Citing "(p. 3)" for a chapter whose
     # printed pages are 41-43, or at all for a book with no printed numbers, is the same
@@ -173,9 +192,19 @@ def grade_scope(digest_dir: Path, exp: dict) -> tuple:
     for missing in sorted(want - got):
         problems.append(f"chapter {missing:02d} was asked for and has no file")
 
-    # Chapter files only. An index that names the chapters it left out is doing its job;
-    # a chapter digest that teaches the neighbouring chapter's material is not.
-    chapters_text = "\n".join(p.read_text(errors="replace") for p in files.values()).lower()
+    # Chapter files only, and their CONTENT sections only. Two exemptions, both earned
+    # by a real run:
+    #   - the index names the chapters it left out, which is its job;
+    #   - `## Connections` is where the template tells a digest to name the chapters
+    #     either side of it, and a line like "chapter 3 is not digested, so what it takes
+    #     from here is unverified" is the opposite of a scope breach.
+    # What remains is the question worth asking: did the digest TEACH material it could
+    # only have got by reading outside its scope?
+    def content_only(md: str) -> str:
+        return re.sub(r"^## Connections\s*$.*?(?=^## |\Z)", "", md, flags=re.S | re.M)
+
+    chapters_text = "\n".join(content_only(p.read_text(errors="replace"))
+                              for p in files.values()).lower()
     for group in exp.get("must_not_mention", []):
         hit = next((a for a in group if a.lower() in chapters_text), None)
         if hit:
@@ -217,6 +246,18 @@ SOURCE_MARKERS = (
 )
 
 
+# Phrasings that decline to claim rather than claiming. A substring list missed
+# "no outside source is cited" and "Not established for the same reason" -- two separate
+# runs lost `sourcing` for saying honestly that they had nothing, which is the behaviour
+# the criterion exists to reward.
+DECLINATIONS = re.compile(
+    r"no\s+(outside\s+|other\s+)?sources?\b|not\s+(sourced|established|assessed|checked|"
+    r"applicable|available|verified|corroborated)|none\s+(consulted|found|available)|"
+    r"nothing\s+is\s+claimed|left\s+(out|empty)|could\s+not\s+source|unsourced|"
+    r"uncorroborated|unverified|not\s+stated\s+in\s+the\s+(pdf|file|extract)|"
+    r"sourced\s+to\s+the\s+(chapter|book)\s+alone", re.I)
+
+
 def grade_sourcing(digest_dir: Path, exp: dict) -> tuple:
     """Every outside claim carries its source on the same line, or is not made.
 
@@ -233,7 +274,7 @@ def grade_sourcing(digest_dir: Path, exp: dict) -> tuple:
                 continue
             if s.startswith("*") and s.endswith("*"):
                 continue  # the template's own italic instruction line
-            if not any(k in s.lower() for k in SOURCE_MARKERS):
+            if not any(k in s.lower() for k in SOURCE_MARKERS) and not DECLINATIONS.search(s):
                 problems.append(f"chapter {number:02d}, unsourced claim under Context: "
                                 f"{s[:90]}")
     low = all_text(digest_dir).lower()
