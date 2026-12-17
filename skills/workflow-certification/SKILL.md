@@ -124,8 +124,11 @@ Five criteria. `references/evidence-checklist.md` has the per-criterion checklis
 repo satisfies each — and a **Packaging** section, because the first submission from this repo
 came back `REJECTED — manifest violations (the submission was never graded)` over a missing
 `manifest.yaml`. A manifest fault is not a low score, it is no score: none of the evidence is
-read. Build the manifest from the step registry, not by hand, and ship each node's prompt,
-eval suite and iteration log *inside the zip* so the paths it names resolve.
+read. Build the manifest from the step registry, not by hand; ship each node's prompt, eval
+suite and iteration log *inside the zip* so the paths it names resolve; and account for every
+other file in `not_judged`, because a file nobody routed and nobody excluded rejects the
+submission as surely as a missing one. **Get the packaging instructions before you build the
+package** — the schema is in them, and a manifest written from a guess was wrong in six ways.
 
 | Criterion | The question behind it |
 |---|---|

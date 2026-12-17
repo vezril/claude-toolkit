@@ -135,27 +135,85 @@ this repo came back `REJECTED — manifest violations (the submission was never 
 missing `manifest.yaml`. Five criteria of evidence, a verifier, 498 files with shas, and none
 of it was read. Treat the manifest as part of the submission, not as wrapping around it.
 
-**Required, at the zip root:** `manifest.yaml` with `schema_version: 2`, declaring the
-workflow, its steps, and each step's `prompt`, `eval` and `log` files.
+### The schema, as specified
 
-> **The field names this repo uses are inferred.** The v2 spec lives in the packaging
-> instructions sent with the submission request (`stage4-packaging-prompt.md`), which were not
-> available when `build_manifest` was written. The shape follows the rejection notice's own
-> wording, with `prompt`/`eval`/`log` as plain paths per step and everything else nested under
-> `evidence`. `manifest.yaml` discloses this under `disclosures.manifest_schema_inferred`
-> rather than presenting itself as conformant. **Get the spec and reconcile** — if it names
-> fields differently, `build_manifest` in `package-evidence.py` is the only place that changes.
+The spec is in the packaging instructions sent with the submission request — for this repo
+`stage4-submission-prompt.md`, with an `expected-stucture.yml` example beside it. **It is not
+in version control** (it is course material, and it lives outside the repo), so the shape it
+mandates is written out here rather than referenced:
 
-Three rules that fall out of having been rejected once:
+```yaml
+schema_version: 2
+submission:
+  title: <project name>
+  stage: 4
+workflow:
+  name: <workflow name>
+  entry_point: <path to the harness/runner>   # REQUIRED — the thing that executes the workflow
+  artifacts:                      # only the keys that exist; omit absent ones
+    guardrails: <path>
+    punch_out: <path>
+    success_rate: <path>
+    audit_trail: <path>
+    log: <path>                   # optional workflow-level iteration log
+  steps:
+    - name: <step name, unique>
+      prompt_file: <path>         # REQUIRED
+      eval_files: [<paths>]       # REQUIRED, at least one
+      log_files: [<paths>]        # optional if a workflow-level log is declared
+not_judged:
+  - path: <path>                  # a trailing "/" excludes the whole directory
+    reason: <why it is not part of the judged workflow>
+```
 
-- **Every path in the manifest resolves inside the zip.** A manifest naming repo paths is the
-  defect `MANIFEST.txt` already had and had to be fixed for: entries a reviewer cannot open.
-  `verify.py` checks this, so it fails here rather than at the grader.
+**Field names are validated and nothing may be invented.** Paths are normalization-root-
+relative, forward slashes, case-sensitive, no absolute paths, no `..`.
+
+**The manifest declares routing only** — what each file *is*, never whether it is any good.
+The grader reads every file regardless, so a manifest cannot hide anything and has no reason
+to argue. Scores belong in the index, where they can be recomputed.
+
+The intake rules, every one a hard rejection before grading:
+
+| | Rule |
+|---|---|
+| R1 | `manifest.yaml` exists at the zip root |
+| R2 | Parseable, `schema_version: 2`, `stage: 4`, at least **2 steps** |
+| R3 | Every referenced path exists in the zip — cited-but-missing rejects |
+| R4 | Every file in the zip is referenced **or** in `not_judged` with a reason. No silent extras |
+| R5 | No `.git/`, `.svn/`, `.hg/`. Never |
+| R6 | No legacy `agents.json`/`agents.yaml` |
+| R7 | Shared files are legal — one log or eval may serve several steps |
+| Log rule | Every step has `log_files`, or a workflow-level `log` is declared |
+
+A `not_judged` entry that matches **no** file is itself a rejection, so bulk rules have to be
+kept honest: `runs/` does not cover `runs2/`.
+
+### What this cost, and what it bought
+
+The first manifest written after the rejection was a **guess** — the instructions were not on
+the machine, so its field names came from the rejection notice's one descriptive sentence. It
+was wrong in every way that would have mattered: `stage` at the top level, steps keyed
+`id`/`prompt`/`eval`/`log`, no `entry_point`, no `artifacts`, no `not_judged` at all (so ~660
+of 670 files were silent extras under R4), and a dozen invented blocks restating scores the
+spec forbids. It would have been rejected ungraded a second time.
+
+**Ask for the packaging instructions before building the package**, not after.
+
+Four rules that fall out of having been rejected once:
+
 - **Generate it from the step registry, never by hand.** A hand-written manifest is free to
-  claim a step, a tier or a percentage nothing else in the package supports, and that is the
-  first thing a grader cross-checks. `steps.yaml` already holds each node's prompt, suite,
-  results and log; the manifest is a projection of it, and the scores in it are re-derived
-  with `check-certification.py`'s own functions rather than restated.
+  claim a step nothing else in the package supports, and that is the first thing a grader
+  cross-checks. `steps.yaml` already holds each node's prompt, suite, results and log; the
+  manifest is a projection of it.
+- **Compute `not_judged` from the assembled tree, never from a list.** R3 and R4 then hold by
+  construction. `build_manifest` refuses to build when a file is neither referenced nor
+  excluded — an unaccounted file should be a traceback, not a rejection notice. Write the
+  manifest **last**, after every other file exists: a file written after it is a file it
+  cannot have accounted for.
+- **Check the intake rules in `verify.py`.** All eight run before anything requiring
+  judgement, with a tamper case per rule in `tests/delivery-flow/test_package_manifest.py`.
+  A manifest fault should cost a minute, not a cycle.
 - **The nodes' Stage 3 evidence has to be in the zip.** A manifest pointing at each step's
   prompt/eval/log is worth nothing if those files stayed in the repository. Before this, the
   package carried `CERTIFICATION.txt` — three scores in prose — and nothing behind them. Ship
