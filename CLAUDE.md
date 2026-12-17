@@ -68,6 +68,15 @@ The pipeline's own rule is "artifacts drive state" — stale workflow docs break
   `cases.py`; `build.py --check` fails on a stale tree and `run.sh` refuses to run a suite
   against one. The gold verdict is derived by pushing the hand-written statuses through the real
   `verdict.py`, so a label that contradicts the code is caught at build time rather than scored.
+- The textbook-digest eval fixtures are generated: `evals/textbook-digest/fixtures/books.py`
+  holds the hand-written prose, `pdfwriter.py` the PDF format, and `build_pdfs.py` the layout
+  (which is where the structural traps live). Run `build_pdfs.py` after editing any of them;
+  `--check` fails on a stale tree. `inputs/manifest.json` is the build's own record of page
+  counts, chapter page ranges and printed labels — `expected/*.json` and `calibrate.py` read
+  page numbers from it rather than hard-coding numbers that drift the first time a paragraph is
+  edited. Each case's structural trap (page labels, no page numbers, a forty-page offset, a
+  missing outline) is asserted by `tests/workflow/test_textbook_digest_evals.py`, because a
+  trap that stops being a trap leaves a criterion that cannot fail.
 - `load_roster` in `scripts/delivery-flow/common.py` parses
   `templates/delivery-flow/roster.yaml`, whose closed vocabulary of work kinds is repeated in
   `skills/delivery-flow/references/roster.md` and in `tests/delivery-flow/test_roster.py`.

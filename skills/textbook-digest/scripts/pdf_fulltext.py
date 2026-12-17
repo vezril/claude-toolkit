@@ -214,8 +214,22 @@ def detect_offset(numbers):
 
 
 def reliable(offset, agree, seen):
-    """Is a detected offset supported by most of the pages that carried a number?"""
-    return offset is not None and agree >= max(5, 0.6 * seen)
+    """Is a detected offset supported by most of the pages that carried a number?
+
+    Most of them, and enough of them. The share is what rejects a coincidence in a long
+    book: ten agreeing pages out of 283 numbered ones is noise, not a page number. The
+    floor is what stops a single stray year in a footer from deciding the whole book --
+    but it adapts, because a three-page extract of a chapter can never reach five
+    agreeing pages and unanimity across all of them is the best evidence such a file has.
+    """
+    if offset is None or seen < 2:
+        return False
+    return agree >= 0.6 * seen and agree >= min(5, seen)
+
+
+def signed(offset):
+    """"+ 40" / "- 1", so the report reads as a sentence rather than "+ -1"."""
+    return f'{"+" if offset >= 0 else "-"} {abs(offset)}'
 
 
 def tidy(text):
@@ -306,12 +320,12 @@ def main():
         if pdf_labels:
             src = f'page labels from the PDF (p. {label(lo)} at physical {lo})'
         elif explicit is not None:
-            src = f'printed = physical + {explicit} (--page-offset, as given)'
+            src = f'printed = physical {signed(explicit)} (--page-offset, as given)'
         elif trusted:
-            src = (f'printed = physical + {offset}, detected from running heads '
+            src = (f'printed = physical {signed(offset)}, detected from running heads '
                    f'({agree} of {seen} numbered pages agree)')
         elif cand is not None:
-            src = (f'NO reliable printed page numbers: the best guess (physical + {cand}) '
+            src = (f'NO reliable printed page numbers: the best guess (physical {signed(cand)}) '
                    f'has only {agree} of {seen} numbered pages behind it, so it is NOT '
                    'applied. Locators will read "phys<n>" unless you check the book and '
                    'pass --page-offset N (printed = physical + N).')
