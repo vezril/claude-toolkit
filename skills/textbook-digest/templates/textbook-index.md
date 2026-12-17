@@ -2,9 +2,9 @@
 title: 
 book-title: 
 author: 
-edition: 
-publisher: 
-year: 
+edition:  # optional: many PDFs state none of these
+publisher:  # optional: many PDFs state none of these
+year:  # optional: many PDFs state none of these
 isbn:  # optional
 pdf-path: 
 chapters-digested: 
