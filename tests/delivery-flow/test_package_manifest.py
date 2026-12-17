@@ -1,22 +1,27 @@
 """`manifest.yaml`: the file the grader opens first, and the chain it has to describe.
 
 The Stage 4 submission was rejected ungraded — not on its evidence, on a missing file. The
-manifest declares the workflow, its steps, and each step's prompt/eval/log, and the package
-had none: `CERTIFICATION.txt` asserted three scores in prose while the prompts, suites,
-results and iteration logs behind them stayed in the repository.
+first manifest written to fix that was a guess: the packaging instructions carrying the schema
+were not on the machine, so its field names came from the one descriptive sentence in the
+rejection notice. The instructions have since turned up (`stage4-submission-prompt.md`), and
+the guess was wrong in every way that would have mattered — `stage` at the top level instead of
+under `submission`, steps keyed `id`/`prompt`/`eval`/`log` instead of
+`name`/`prompt_file`/`eval_files`/`log_files`, no `entry_point`, no `artifacts`, no
+`not_judged`, and a dozen invented blocks restating scores.
 
-So two things are under test here, and the second is the one that matters:
+What the spec makes clear, and the guess got backwards: **the manifest declares routing only**
+— what each file IS, never whether it is any good. The grader reads every file regardless, so
+a manifest cannot hide anything and has no reason to argue. The scores live in INDEX.json,
+where `verify.py` re-derives them.
 
-1. The manifest exists, parses, and every path in it resolves **inside the package**. The
-   same defect MANIFEST.txt had — entries naming files a reviewer cannot open — is available
-   to any manifest, and a manifest is where it is least affordable.
-2. The manifest describes the chain **the registry declares**, with the scores the gate
-   computes. A manifest written by hand is free to claim a step, a tier or a percentage that
-   nothing else in the package supports, and that is exactly the claim a grader checks.
+So three things are under test:
 
-The field names are inferred from the rejection notice (the v2 spec was not to hand). These
-tests pin the shape so that when the spec arrives the mapping changes in one place and the
-tests say what broke.
+1. The manifest is in the specified shape, with no invented fields and no quality claims.
+2. Its steps are the chain **the registry declares** — generated from `steps.yaml`, so it
+   cannot describe a chain the gate would refuse to build.
+3. Every intake rule the instructions list (R1-R7 and the log rule) is enforced by the shipped
+   `verify.py`, each with a tamper case that has to fail. The last rejection cost a whole
+   cycle on R1 alone; these are what make the next fault of that kind fail here instead.
 """
 
 import importlib.util
@@ -120,71 +125,68 @@ class TestTheYamlEmitter(unittest.TestCase):
         self.assertIn("evidence: {}", out)
 
 
-class TestThePathScanInTheVerifier(unittest.TestCase):
-    """`inputs: [item.json]` names an artifact in the flow, not a file in the package. The
-    first version of this scan reported nine such values as missing paths — a verifier
-    crying wolf trains its reader to ignore it, which is worse than not shipping one."""
+class TestTheManifestReaderInTheVerifier(unittest.TestCase):
+    """The verifier reads the manifest structurally rather than by matching lines.
+
+    Its first version scanned for path-shaped scalars, which could check "does this resolve"
+    and nothing else — not which key a path sat under, not whether a step declared the fields
+    the spec requires, and not R4, which needs the whole `not_judged` list as data. A reader
+    small enough to trust on sight is the price of checking the rules that actually reject.
+    """
 
     def setUp(self):
         self.v = verifier_module()
 
-    def test_real_paths_are_found(self):
-        text = textwrap.dedent("""\
-            workflow:
-              definition: 1-workflow-definition/SKILL.md
-              steps:
-                - id: triage
-                  prompt: 0-step-certification/triage/prompt.md
-                  evidence:
-                    consecutive_runs:
-                      - 0-step-certification/triage/eval/results/run1.json
-            """)
-        self.assertEqual(
-            ["1-workflow-definition/SKILL.md",
-             "0-step-certification/triage/prompt.md",
-             "0-step-certification/triage/eval/results/run1.json"],
-            [p for p, _ in self.v.manifest_paths(text)])
+    @unittest.skipUnless(yaml, "PyYAML not available")
+    def test_it_agrees_with_pyyaml_on_a_document_in_the_manifests_shape(self):
+        """The one test that matters: the hand-rolled reader and a real YAML parser must not
+        disagree about the file, or the checks below are checking a different document than
+        the grader will."""
+        text = "\n".join(pe.emit_yaml({
+            "schema_version": 2,
+            "submission": {"title": "delivery-flow", "stage": 4},
+            "workflow": {
+                "name": "delivery-flow",
+                "entry_point": "1-workflow-definition/flow-status.py",
+                "artifacts": {"guardrails": "2-guardrails/hooks.json"},
+                "steps": [
+                    {"name": "triage", "prompt_file": "0/triage/prompt.md",
+                     "eval_files": ["0/triage/eval/promptfooconfig.yaml"],
+                     "log_files": ["0/triage/eval/iteration-log.md"]},
+                    {"name": "breakdown", "prompt_file": "0/breakdown/prompt.md",
+                     "eval_files": ["0/breakdown/eval/promptfooconfig.yaml"]},
+                ],
+            },
+            "not_judged": [
+                {"path": "runs/", "reason": "run artifacts: evidence, not a judged prompt"},
+                {"path": "README.md", "reason": "orientation for a human reader"},
+            ],
+        })) + "\n"
+        self.assertEqual(yaml.safe_load(text), self.v.parse_yaml(text))
 
-    def test_artifact_names_are_not_treated_as_paths(self):
-        text = textwrap.dedent("""\
-            - id: breakdown
-              prompt: 0-step-certification/breakdown/prompt.md
-              inputs:
-                - item.json
-                - triage.json
-              outputs:
-                - breakdown.json
-              known_residual: the DLQ item's idempotency clause is dropped
-            """)
-        self.assertEqual(["0-step-certification/breakdown/prompt.md"],
-                         [p for p, _ in self.v.manifest_paths(text)])
+    def test_a_reason_containing_a_colon_survives_the_reader(self):
+        """Several real reasons contain `: `, which is what a line-matching reader trips on."""
+        text = ('not_judged:\n'
+                '  - path: runs/\n'
+                '    reason: "one directory per item: evidence, not a judged eval"\n')
+        self.assertEqual("one directory per item: evidence, not a judged eval",
+                         self.v.parse_yaml(text)["not_judged"][0]["reason"])
 
-    def test_a_key_after_a_skipped_list_is_scanned_again(self):
-        """The skip has to end, or every path after the first `outputs:` goes unchecked —
-        a verifier that stops checking is the failure mode worth guarding."""
-        text = textwrap.dedent("""\
-            - id: triage
-              outputs:
-                - triage.json
-              log: 0-step-certification/triage/eval/iteration-log.md
-            - id: breakdown
-              prompt: 0-step-certification/breakdown/prompt.md
-            """)
-        self.assertEqual(["0-step-certification/triage/eval/iteration-log.md",
-                          "0-step-certification/breakdown/prompt.md"],
-                         [p for p, _ in self.v.manifest_paths(text)])
+    def test_comments_and_the_header_are_skipped(self):
+        text = ("# Stage 4 submission manifest, schema v2. Generated by\n"
+                "# scripts/delivery-flow/package-evidence.py\n"
+                "schema_version: 2\n")
+        self.assertEqual({"schema_version": 2}, self.v.parse_yaml(text))
 
-    def test_the_header_comment_is_not_scanned(self):
-        """It names files in the source repo, which by design are not in the package."""
-        text = "# Generated by scripts/delivery-flow/package-evidence.py\n" \
-               "# from skills/delivery-flow/steps.yaml\n" \
-               "definition: 1-workflow-definition/SKILL.md\n"
-        self.assertEqual(["1-workflow-definition/SKILL.md"],
-                         [p for p, _ in self.v.manifest_paths(text)])
+    def test_an_empty_list_reads_as_a_list_not_a_string(self):
+        """`steps: []` has to reach the R2 check as something with a length."""
+        self.assertEqual([], self.v.parse_yaml("workflow:\n  steps: []\n")["workflow"]["steps"])
 
-    def test_a_placeholder_path_is_not_scanned(self):
-        text = "traces: 4-end-to-end-rate/runs/<ITEM>/trace.jsonl\n"
-        self.assertEqual([], self.v.manifest_paths(text))
+    def test_an_unreadable_document_raises_rather_than_parsing_to_nothing(self):
+        """Silently returning {} would turn "I could not read this" into "it declares no
+        steps", which is a different finding and a misleading one."""
+        with self.assertRaises(Exception):
+            self.v.parse_yaml("schema_version: 2\nthis line has no key\n")
 
 
 class TestTheManifestDescribesTheRegistrysChain(unittest.TestCase):
@@ -225,76 +227,137 @@ class TestTheManifestDescribesTheRegistrysChain(unittest.TestCase):
         self.assertRegex(self.text, r"(?m)^schema_version: 2$")
 
     @unittest.skipUnless(yaml, "PyYAML not available")
+    def test_the_top_level_shape_is_the_specified_one(self):
+        """Field names are validated and nothing may be invented, so the key sets are the
+        assertion — an extra block is a rejection exactly like a missing one."""
+        self.assertEqual(["schema_version", "submission", "workflow", "not_judged"],
+                         list(self.doc))
+        self.assertEqual({"title", "stage"}, set(self.doc["submission"]))
+        self.assertEqual(["name", "entry_point", "artifacts", "steps"],
+                         list(self.doc["workflow"]))
+
+    @unittest.skipUnless(yaml, "PyYAML not available")
+    def test_the_stage_is_declared_under_submission(self):
+        """The guessed manifest put it at the top level, where R2 would not have found it."""
+        self.assertEqual(4, self.doc["submission"]["stage"])
+        self.assertNotIn("stage", {k: v for k, v in self.doc.items() if k != "submission"})
+
+    @unittest.skipUnless(yaml, "PyYAML not available")
     def test_the_declared_steps_are_the_registrys_chain_steps_in_order(self):
         self.assertEqual([e["step"] for e in self.chain],
-                         [s["id"] for s in self.doc["workflow"]["steps"]])
-        self.assertEqual(len(self.chain), self.doc["workflow"]["step_count"])
+                         [s["name"] for s in self.doc["workflow"]["steps"]])
 
     @unittest.skipUnless(yaml, "PyYAML not available")
-    def test_the_chain_is_not_empty(self):
-        """Passing by absence is the failure this repo keeps finding in its own gates: a
-        manifest describing no steps would satisfy every other assertion here."""
-        self.assertTrue(self.doc["workflow"]["steps"])
+    def test_there_are_at_least_two_steps(self):
+        """A structural minimum of Stage 4, and passing by absence is the failure this repo
+        keeps finding in its own gates: a manifest describing no steps would satisfy every
+        other assertion here."""
+        self.assertGreaterEqual(len(self.doc["workflow"]["steps"]), 2)
 
     @unittest.skipUnless(yaml, "PyYAML not available")
-    def test_every_step_names_a_prompt_an_eval_and_a_log(self):
-        """The three the rejection notice names, as paths, at the top of each step."""
+    def test_every_step_declares_the_required_fields_and_only_those(self):
         for s in self.doc["workflow"]["steps"]:
-            with self.subTest(step=s["id"]):
-                for key in ("prompt", "eval", "log"):
-                    self.assertTrue(s.get(key), f"{s['id']} has no {key}")
-                    self.assertTrue((self.out / s[key]).is_file(),
-                                    f"{s['id']}.{key} -> {s[key]} is not in the package")
+            with self.subTest(step=s["name"]):
+                self.assertLessEqual(set(s),
+                                     {"name", "prompt_file", "eval_files", "log_files"})
+                self.assertTrue(s.get("prompt_file"), "no prompt_file")
+                self.assertTrue(s.get("eval_files"), "eval_files must have at least one entry")
 
     @unittest.skipUnless(yaml, "PyYAML not available")
-    def test_each_steps_tier_and_sha_come_from_the_registry(self):
-        by_id = {s["id"]: s for s in self.doc["workflow"]["steps"]}
-        for e in self.chain:
-            with self.subTest(step=e["step"]):
-                s = by_id[e["step"]]
-                self.assertEqual(e["tier"], s["model_tier"])
-                self.assertEqual(e["prompt_sha256"], s["evidence"]["prompt_sha256"])
-                self.assertEqual(e["criteria"], s["evidence"]["criteria"])
-
-    @unittest.skipUnless(yaml, "PyYAML not available")
-    def test_the_scores_agree_with_the_gates_own_computation(self):
-        """Restated numbers drift. These are re-derived with the functions
-        `check-certification.py` uses, over the results files shipped in the package."""
-        by_id = {s["id"]: s for s in self.doc["workflow"]["steps"]}
-        for e in self.chain:
-            with self.subTest(step=e["step"]):
-                passed, total, _, _ = pe._CHECKER.score(
-                    pe.PLUGIN_ROOT / e["results"], e["tier"])
-                ev = by_id[e["step"]]["evidence"]
-                self.assertEqual(passed, ev["asserts_passed"])
-                self.assertEqual(total, ev["asserts_total"])
-                self.assertAlmostEqual(round(100.0 * passed / total, 1),
-                                       ev["asserts_percent"], places=1)
-
-    @unittest.skipUnless(yaml, "PyYAML not available")
-    def test_a_step_claiming_certification_clears_the_bar_it_states(self):
+    def test_every_path_a_step_declares_is_in_the_package(self):
+        """R3: cited-but-missing is a rejection, and it is the defect MANIFEST.txt already had
+        to be fixed for once."""
         for s in self.doc["workflow"]["steps"]:
-            if s.get("certified"):
-                with self.subTest(step=s["id"]):
-                    self.assertGreaterEqual(s["evidence"]["asserts_percent"],
-                                            s["evidence"]["bar_percent"])
+            for key in ("prompt_file", "eval_files", "log_files"):
+                for p in ([s[key]] if isinstance(s.get(key), str) else s.get(key) or []):
+                    with self.subTest(step=s["name"], path=p):
+                        self.assertTrue((self.out / p).is_file(), f"{p} is not in the package")
 
     @unittest.skipUnless(yaml, "PyYAML not available")
-    def test_the_end_to_end_figures_match_the_index(self):
-        """Two files stating the same rate is two chances to state it differently."""
-        idx = json.loads((self.out / "INDEX.json").read_text())
-        obs = idx["criterion_4"]["observed_terminal_rate"]
-        self.assertEqual(obs["denominator"],
-                         self.doc["end_to_end"]["observed_terminal_denominator"])
-        self.assertEqual(obs["rate_percent"],
-                         self.doc["end_to_end"]["observed_terminal_rate_percent"])
-        self.assertEqual(idx["runs"]["replays"], self.doc["end_to_end"]["replays"])
+    def test_the_entry_point_and_every_workflow_artifact_resolve(self):
+        wf = self.doc["workflow"]
+        self.assertTrue((self.out / wf["entry_point"]).is_file(), wf["entry_point"])
+        self.assertTrue(wf["artifacts"], "no workflow-level artifacts declared")
+        for key, p in wf["artifacts"].items():
+            with self.subTest(artifact=key):
+                self.assertTrue((self.out / p).is_file(), f"{key} -> {p}")
 
     @unittest.skipUnless(yaml, "PyYAML not available")
-    def test_the_inferred_schema_is_disclosed_rather_than_presented_as_conformant(self):
-        """The field names are a reading of a rejection notice, not a spec. Saying so in the
-        artifact is cheaper than having a grader discover it."""
-        self.assertIn("manifest_schema_inferred", self.doc["disclosures"])
+    def test_every_file_in_the_package_is_referenced_or_excluded_with_a_reason(self):
+        """R4, checked against the assembled tree rather than the packager's own bookkeeping.
+        This is the rule the guessed manifest had no concept of: it accounted for a dozen
+        files out of ~670, and every silent extra is a rejection."""
+        wf = self.doc["workflow"]
+        referenced = {wf["entry_point"], *wf["artifacts"].values()}
+        for s in wf["steps"]:
+            referenced.add(s["prompt_file"])
+            referenced.update(s.get("eval_files") or [])
+            referenced.update(s.get("log_files") or [])
+        rules = [(e["path"], e["reason"]) for e in self.doc["not_judged"]]
+        for p in self.out.rglob("*"):
+            if not p.is_file():
+                continue
+            rel = str(p.relative_to(self.out).as_posix())
+            if rel in referenced:
+                continue
+            with self.subTest(path=rel):
+                self.assertTrue(
+                    any(rel.startswith(r) if r.endswith("/") else rel == r for r, _ in rules),
+                    f"{rel} is neither referenced nor excluded")
+
+    @unittest.skipUnless(yaml, "PyYAML not available")
+    def test_no_exclusion_rule_covers_nothing(self):
+        """An exclusion matching no file is itself a rejection — and it is how a `runs/` rule
+        quietly stops covering `runs2/`."""
+        files = [str(p.relative_to(self.out).as_posix())
+                 for p in self.out.rglob("*") if p.is_file()]
+        for e in self.doc["not_judged"]:
+            r = e["path"]
+            with self.subTest(rule=r):
+                self.assertTrue(
+                    any(f.startswith(r) if r.endswith("/") else f == r for f in files),
+                    f"{r} matches no file in the package")
+                self.assertTrue(e["reason"].strip(), f"{r} has no reason")
+
+    @unittest.skipUnless(yaml, "PyYAML not available")
+    def test_the_manifest_makes_no_claim_about_quality(self):
+        """Routing only. The guessed manifest restated every score, bar and percentage, which
+        the spec forbids and which handed a grader a second, drift-prone copy of numbers
+        INDEX.json already carries and verify.py already re-derives.
+
+        Checked structurally rather than by scanning for words: `score.js` is a real file in
+        every eval suite, so "does the text contain 'score'" is a question about paths, not
+        about claims.
+        """
+        forbidden = {"asserts_passed", "asserts_total", "asserts_percent", "bar_percent",
+                     "certified", "certified_results", "model_tier", "tier", "score",
+                     "evidence", "disclosures", "iterations", "prompt_sha256",
+                     "load_bearing_mapped", "rate_percent", "step_count"}
+
+        def walk(node, path=""):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    self.assertNotIn(k, forbidden, f"{path}.{k} is a quality claim")
+                    walk(v, f"{path}.{k}")
+            elif isinstance(node, list):
+                for i, v in enumerate(node):
+                    walk(v, f"{path}[{i}]")
+            else:
+                # Every leaf is a path, a name or a reason. The only numbers in a conformant
+                # manifest are the two the spec requires.
+                if isinstance(node, (int, float)) and not isinstance(node, bool):
+                    self.assertIn(path, (".schema_version", ".submission.stage"),
+                                  f"{path} = {node} is a number the spec does not ask for")
+
+        walk(self.doc)
+
+    @unittest.skipUnless(yaml, "PyYAML not available")
+    def test_every_step_carries_iteration_evidence(self):
+        """The log rule: `log_files` per step, or one workflow-level `log`, or rejected."""
+        wf_log = (self.doc["workflow"]["artifacts"] or {}).get("log")
+        for s in self.doc["workflow"]["steps"]:
+            with self.subTest(step=s["name"]):
+                self.assertTrue(s.get("log_files") or wf_log)
 
     def test_every_chain_step_has_its_evidence_in_the_package(self):
         for e in self.chain:
@@ -372,23 +435,87 @@ class TestTheVerifierCatchesAManifestThatLies(unittest.TestCase):
         self.assertEqual(1, self._verify().returncode)
 
     def test_a_declared_path_that_does_not_resolve_fails_verification(self):
+        """R3."""
         self.manifest.write_text(self.manifest.read_text().replace(
-            "definition: 1-workflow-definition/SKILL.md",
-            "definition: 1-workflow-definition/NOPE.md"))
+            "entry_point: 1-workflow-definition/flow-status.py",
+            "entry_point: 1-workflow-definition/NOPE.py"))
         r = self._verify()
         self.assertEqual(1, r.returncode)
-        self.assertIn("NOPE.md", r.stdout)
+        self.assertIn("NOPE.py", r.stdout)
 
     def test_deleting_a_file_the_manifest_names_fails_verification(self):
+        """R3 from the other side: the manifest is unchanged and the package moved."""
         (self.out / pe.STEP_DIR / "triage" / "prompt.md").unlink()
         self.assertEqual(1, self._verify().returncode)
 
-    def test_a_manifest_with_no_steps_fails_verification(self):
-        """Describing nothing must not pass: it satisfies every other check trivially."""
-        self.manifest.write_text("schema_version: 2\nstage: 4\nworkflow:\n  steps: []\n")
+    def test_a_manifest_with_fewer_than_two_steps_fails_verification(self):
+        """R2. Describing nothing must not pass: it satisfies every other check trivially,
+        and two steps is a structural minimum of Stage 4."""
+        self.manifest.write_text(
+            "schema_version: 2\nsubmission:\n  stage: 4\nworkflow:\n  steps: []\n")
         r = self._verify()
         self.assertEqual(1, r.returncode)
-        self.assertIn("at least one step", r.stdout)
+        self.assertIn("at least 2 steps", r.stdout)
+
+    def test_the_stage_at_the_top_level_instead_of_under_submission_fails(self):
+        """The exact shape of the guess this replaced. It has to fail, or the fix is
+        unfalsifiable."""
+        self.manifest.write_text(self.manifest.read_text().replace(
+            "submission:\n  title: delivery-flow\n  stage: 4", "stage: 4\nsubmission:\n  x: y"))
+        r = self._verify()
+        self.assertEqual(1, r.returncode)
+        self.assertIn("stage=None", r.stdout)
+
+    def test_an_unaccounted_file_fails_verification(self):
+        """R4, the rule the guessed manifest had no concept of. A file nobody routed and
+        nobody excluded is a silent extra, and the grader rejects on it."""
+        (self.out / "stray-notes.md").write_text("a file the manifest never mentions\n")
+        r = self._verify()
+        self.assertEqual(1, r.returncode)
+        self.assertIn("stray-notes.md", r.stdout)
+
+    def test_an_exclusion_rule_that_covers_nothing_fails_verification(self):
+        """The spec's own words: an exclusion covering nothing is itself a rejection. This is
+        how `runs/` silently stops covering a directory that got renamed."""
+        self.manifest.write_text(self.manifest.read_text().replace(
+            "not_judged:\n", "not_judged:\n  - path: nothing-here/\n    reason: stale rule\n"))
+        r = self._verify()
+        self.assertEqual(1, r.returncode)
+        self.assertIn("nothing-here/", r.stdout)
+
+    def test_an_exclusion_without_a_reason_fails_verification(self):
+        """Each exclusion needs a human-meaningful reason; a blank one is an exclusion that
+        explains nothing to the reader it exists for."""
+        self.manifest.write_text(self.manifest.read_text().replace(
+            "not_judged:\n", "not_judged:\n  - path: README.md\n    reason: \"\"\n"))
+        self.assertEqual(1, self._verify().returncode)
+
+    def test_a_vcs_directory_fails_verification(self):
+        """R5. Never, says the spec, and it is the easiest thing in the world to zip by
+        accident."""
+        (self.out / ".git").mkdir()
+        (self.out / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+        r = self._verify()
+        self.assertEqual(1, r.returncode)
+        self.assertIn(".git", r.stdout)
+
+    def test_a_legacy_agents_manifest_fails_verification(self):
+        """R6."""
+        (self.out / "agents.json").write_text("{}\n")
+        r = self._verify()
+        self.assertEqual(1, r.returncode)
+        self.assertIn("agents.json", r.stdout)
+
+    def test_a_step_with_no_log_evidence_fails_verification(self):
+        """The log rule. Iteration evidence is the thing Stage 3 certification rests on, so a
+        step without it is a step making an unbacked claim."""
+        text = self.manifest.read_text()
+        start = text.index("      log_files:")
+        end = text.index("    - name:", start)
+        self.manifest.write_text(text[:start] + text[end:])
+        r = self._verify()
+        self.assertEqual(1, r.returncode)
+        self.assertIn("log rule", r.stdout)
 
 
 if __name__ == "__main__":
